@@ -35,6 +35,7 @@ Common labels
 */}}
 {{- define "cache.labels" -}}
 helm.sh/chart: {{ include "cache.chart" . }}
+w7panel.com/group-name: {{ if eq .Release.Namespace "default" }}{{ .Release.Name | quote }}{{ else }}{{ printf "%s.%s" .Release.Namespace .Release.Name | quote }}{{ end }}
 {{ include "cache.selectorLabels" . }}
 {{- if .Chart.AppVersion }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
