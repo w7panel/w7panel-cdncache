@@ -17,6 +17,10 @@ module.exports = defineConfig({
         target: 'https://idc.w7.com',
         changeOrigin: true,
       },
+      '/panel-api': {
+        target: 'https://idc.w7.com',
+        changeOrigin: true,
+      },
       '/k8s-proxy': {
         target: 'https://idc.w7.com',
         changeOrigin: true,

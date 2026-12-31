@@ -58,6 +58,7 @@
 </template>
 
 <script>
+import { cacheContext, cacheBackend, cacheLabels, deleteCacheIngress } from '@/utils/cache-ingress.mjs';
 import AddSite from "./add-site.vue";
 import myAxios from "../../utils/index";
 
@@ -105,15 +106,6 @@ export default {
             };
         },
         async submitAddSite(formData) {
-            const backend = {
-                service: {
-                    name: window.$wujie?.props?.group,
-                    port: { number: Number(window.$wujie?.props?.servicePort) }
-                    // 测试
-                    // name: 'w7-cdncache-qpiuzwnx',
-                    // port: { number: 8000 },
-                }
-            }
             const domainToname = function (str) {
                 return str.replace(/\*/g, 'x').replace(/(\.|\/|_)/g, '-').toLowerCase();
             }
@@ -140,11 +132,12 @@ export default {
                 return;
             }
 
-            const paneltoken = window.$wujie?.props?.paneltoken;
             const uniqueDomains = Array.from(new Map(domains.map(item => [item.url_after, item])).values());
 
             try {
 
+                const context = cacheContext();
+                const backend = await cacheBackend(myAxios, context);
                 let item = uniqueDomains[0];
                 const domain = item.url_after;
                 const groupDomain = uniqueDomains.map(item => item.url_after).join(',');
@@ -161,20 +154,13 @@ export default {
                     kind: 'Ingress',
                     metadata: {
                         name: ingressName,
-                        namespace: 'default',
+                        namespace: context.namespace,
                         annotations: {
                             'kubernetes.io/ingress.class': 'higress',
                             'higress.io/resource-definer': 'higress',
                             ...(children.length > 0 ? { 'w7.cc/child-hosts': JSON.stringify(children) } : {}),
                         },
-                        labels: {
-                            'higress.io/resource-definer': 'higress',
-                            app: window.$wujie?.props?.group,
-                            group: window.$wujie?.props?.group,
-                            // 测试
-                            // app: 'w7-cdncache-qpiuzwnx',
-                            // group: 'w7-cdncache-qpiuzwnx',
-                        },
+                        labels: cacheLabels(context.group, backend),
                     },
                     spec: {
                         rules: [
@@ -196,16 +182,13 @@ export default {
                 if (item.auto_https) {
                     data.metadata.annotations['cert-manager.io/cluster-issuer'] = 'w7-letsencrypt-prod';
                     data.metadata.annotations['cert-manager.io/renew-before'] = '30m';
-                    data.metadata.annotations['w7.cc/ssl-redirect'] = 'false';
+                    data.metadata.annotations['w7panel.com/ssl-redirect'] = 'false';
                     data.spec.tls = [{
                         hosts: [domain],
                         secretName: domainToname(domain) + '-tls-secret'
                     }]
                 }
-                await myAxios.post('/k8s-proxy/apis/networking.k8s.io/v1/namespaces/default/ingresses', data, {
-                    baseURL: '',
-                    // customToken: paneltoken,
-                });
+                await myAxios.post(context.ingressApi, data, { baseURL: '' });
 
                 await myAxios.post('/api/setting/set', {
                     group: groupDomain,
@@ -232,7 +215,9 @@ export default {
                 this.addSiteDialog.show = false;
                 this.getList();
                 this.$message.success('创建成功');
-            } catch (e) {}
+            } catch (error) {
+                this.$message.error(error.response?.data?.message || error.message || '创建失败');
+            }
 
         },
         openClearCache(row) {
@@ -272,16 +257,15 @@ export default {
                     });
             });
         },
-        deleteRecord(group, pathPrefix,ingressName) {
-            myAxios.post("/api/setting/del", { group, path_prefix: pathPrefix }).then(() => {
-                
-                return myAxios.delete(`/k8s-proxy/apis/networking.k8s.io/v1/namespaces/default/ingresses/${ingressName}`, {
-                    baseURL: '',
-                }).then(() => {
-                    this.getList();
-                    this.$message.success("操作成功");
-                })
-            });
+        async deleteRecord(group, pathPrefix, ingressName) {
+            try {
+                await deleteCacheIngress(myAxios, cacheContext(), ingressName);
+                await myAxios.post('/api/setting/del', { group, path_prefix: pathPrefix });
+                this.getList();
+                this.$message.success('操作成功');
+            } catch (error) {
+                this.$message.error(error.response?.data?.message || error.message || '删除失败');
+            }
         },
     },
 };
